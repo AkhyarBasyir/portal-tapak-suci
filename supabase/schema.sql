@@ -50,6 +50,19 @@ create table if not exists public.profiles (
 -- Username opsional untuk login (selain email). Nullable agar user lama tetap valid.
 alter table public.profiles add column if not exists username text unique;
 
+-- Username unik tanpa membedakan huruf besar/kecil. Dilewati bila data lama
+-- masih memiliki duplikat agar instalasi tidak gagal total.
+do $$
+begin
+  begin
+    create unique index if not exists profiles_username_lower_key
+      on public.profiles (lower(username))
+      where username is not null;
+  exception when unique_violation then
+    raise notice 'Index unik username dilewati: masih ada username duplikat.';
+  end;
+end $$;
+
 create table if not exists public.anggota (
   id uuid primary key default gen_random_uuid(),
   nip text unique not null,
@@ -689,12 +702,12 @@ create policy media_storage_insert on storage.objects
 
 create policy media_storage_update on storage.objects
   for update to authenticated
-  using (bucket_id = 'media' and owner = auth.uid())
-  with check (bucket_id = 'media' and owner = auth.uid());
+  using (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()))
+  with check (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()));
 
 create policy media_storage_delete on storage.objects
   for delete to authenticated
-  using (bucket_id = 'media' and owner = auth.uid());
+  using (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()));
 
 drop policy if exists bukti_storage_write on storage.objects;
 drop policy if exists bukti_storage_insert on storage.objects;
@@ -712,12 +725,12 @@ create policy bukti_storage_insert on storage.objects
 
 create policy bukti_storage_update on storage.objects
   for update to authenticated
-  using (bucket_id = 'bukti' and owner = auth.uid())
-  with check (bucket_id = 'bukti' and owner = auth.uid());
+  using (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()))
+  with check (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()));
 
 create policy bukti_storage_delete on storage.objects
   for delete to authenticated
-  using (bucket_id = 'bukti' and owner = auth.uid());
+  using (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()));
 
 -- ----------------------------------------------------------------------------
 -- Data contoh (boleh dihapus setelah data asli diisi)

@@ -209,12 +209,12 @@ create policy media_storage_insert on storage.objects
 
 create policy media_storage_update on storage.objects
   for update to authenticated
-  using (bucket_id = 'media' and owner = auth.uid())
-  with check (bucket_id = 'media' and owner = auth.uid());
+  using (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()))
+  with check (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()));
 
 create policy media_storage_delete on storage.objects
   for delete to authenticated
-  using (bucket_id = 'media' and owner = auth.uid());
+  using (bucket_id = 'media' and (owner = auth.uid() or public.is_admin()));
 
 drop policy if exists bukti_storage_write on storage.objects;
 drop policy if exists bukti_storage_insert on storage.objects;
@@ -227,12 +227,12 @@ create policy bukti_storage_insert on storage.objects
 
 create policy bukti_storage_update on storage.objects
   for update to authenticated
-  using (bucket_id = 'bukti' and owner = auth.uid())
-  with check (bucket_id = 'bukti' and owner = auth.uid());
+  using (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()))
+  with check (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()));
 
 create policy bukti_storage_delete on storage.objects
   for delete to authenticated
-  using (bucket_id = 'bukti' and owner = auth.uid());
+  using (bucket_id = 'bukti' and (owner = auth.uid() or public.is_admin()));
 
 -- -----------------------------------------------------------------------------
 -- 9) Cegah penerima program khusus memindahkan baris ke program/akun lain
