@@ -15,7 +15,6 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { CONTACT_EMAIL } from '@/lib/constants'
-import { createClient } from '@/lib/supabase/client'
 
 const kunciIngat = 'tapaksuci_ingat_identifier'
 
@@ -72,36 +71,25 @@ export default function LoginForm() {
       return
     }
 
-    const supabase = createClient()
-
-    // Resolver dipanggil lewat API server agar RPC tidak terekspos ke anon.
-    let resolvedEmail = ''
+    // Login diproses di server: email tidak pernah dikembalikan ke browser.
     try {
-      const respons = await fetch('/api/auth/resolve-email', {
+      const respons = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: bersih }),
+        body: JSON.stringify({ identifier: bersih, password }),
       })
-      if (respons.ok) {
-        const hasil = await respons.json()
-        resolvedEmail = typeof hasil.email === 'string' ? hasil.email : ''
+
+      if (!respons.ok) {
+        const hasil = await respons.json().catch(() => ({}))
+        gagal(
+          typeof hasil.error === 'string'
+            ? hasil.error
+            : 'Username/email atau kata sandi salah.',
+        )
+        return
       }
     } catch {
-      // Ditolak di bawah dengan pesan generik yang sama.
-    }
-
-    if (!resolvedEmail) {
-      gagal('Username atau email tidak ditemukan. Periksa kembali tulisan Anda.')
-      return
-    }
-
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: resolvedEmail,
-      password,
-    })
-
-    if (signInError) {
-      gagal('Kata sandi tidak benar. Silakan coba lagi.')
+      gagal('Tidak dapat menghubungi server. Periksa koneksi Anda lalu coba lagi.')
       return
     }
 

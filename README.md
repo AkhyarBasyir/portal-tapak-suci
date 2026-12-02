@@ -98,9 +98,17 @@ Data contoh yang sudah masuk: 4 anggota, 2 kegiatan, 2 berita, 2 media, 2 catata
    - [`supabase/migration-sanggar.sql`](supabase/migration-sanggar.sql) — konten beranda, fokus sanggar, penampilan, prestasi;
    - [`supabase/migration-raport-atlet.sql`](supabase/migration-raport-atlet.sql) — raport atlet, pengukuran fisik, performa, prestasi, kepribadian, dan RLS-nya;
    - [`supabase/migration-service-role-grants.sql`](supabase/migration-service-role-grants.sql) — grant akses `service_role` supaya menu **Pengguna** bisa menambah/ubah akun dan password;
-   - [`supabase/migration-service-role-profile-role.sql`](supabase/migration-service-role-profile-role.sql) — sinkronisasi trigger peran agar perubahan role lewat Admin API diizinkan.
+   - [`supabase/migration-service-role-profile-role.sql`](supabase/migration-service-role-profile-role.sql) — sinkronisasi trigger peran agar perubahan role lewat Admin API diizinkan;
+   - [`supabase/sprint-0-security.sql`](supabase/sprint-0-security.sql) — **wajib**: menutup resolver email publik, PII anggota, transaksi keuangan, iuran, dan memperketat storage. Jalankan paling akhir.
 
-   Keempatnya idempoten, jadi aman dijalankan ulang.
+   Semuanya idempoten, jadi aman dijalankan ulang. Setelah migrasi terakhir,
+   verifikasi langsung ke Supabase dengan:
+
+   ```bash
+   node scripts/verify-security.mjs
+   # opsional cek header & endpoint login di situs live:
+   VERIFY_BASE_URL=https://domain-anda.vercel.app node scripts/verify-security.mjs
+   ```
 
 ## Langkah 2 — Buat akun admin pertama
 
@@ -192,6 +200,9 @@ supabase/
   migration-raport-atlet.sql       # Raport atlet
   migration-service-role-grants.sql   # Grant service_role untuk fitur admin
   migration-service-role-profile-role.sql # Trigger peran untuk Admin API
+  sprint-0-security.sql            # Hardening Sprint 0 (wajib, jalankan terakhir)
+scripts/
+  verify-security.mjs              # Verifikasi keamanan ke Supabase/live
 ```
 
 > Untuk pemeriksaan tipe tanpa build: `npm run typecheck`.

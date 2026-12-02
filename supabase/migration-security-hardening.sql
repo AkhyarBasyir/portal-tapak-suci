@@ -1,7 +1,9 @@
 -- =============================================================================
--- PENGUATAN KEAMANAN (belum dijalankan di Supabase live)
--- Jalankan manual di Supabase Dashboard -> SQL Editor -> New query -> Run.
--- Aman dijalankan berulang (menggunakan if exists / drop-create).
+-- PENGUATAN KEAMANAN (bagian dari Sprint 0)
+-- Gunakan `supabase/sprint-0-security.sql` sebagai file utama karena sudah
+-- mencakup seluruh perbaikan di sini + perbaikan tambahan (keuangan, iuran,
+-- profil, storage, dan view anggota publik).
+-- File ini tetap aman dijalankan berulang (if exists / drop-create).
 -- =============================================================================
 
 -- 1) Cegah anggota memindahkan baris penerima ke program lain (eskalasi akses).
@@ -38,12 +40,12 @@ create policy profiles_select on public.profiles
   );
 
 -- 3) Resolver username->email tidak lagi bisa dipanggil publik.
---    Login sekarang memakai /api/auth/resolve-email (service role).
+--    Login sekarang memakai /api/auth/login (service role).
+--    Catatan: is_admin/is_pengurus/current_role TETAP boleh dieksekusi anon
+--    karena dipakai di ekspresi RLS; fungsi itu hanya membaca profil pemanggil.
 grant execute on function public.email_for_login(text) to service_role;
 revoke execute on function public.email_for_login(text) from anon;
-revoke execute on function public.current_role() from anon;
-revoke execute on function public.is_admin() from anon;
-revoke execute on function public.is_pengurus() from anon;
+revoke execute on function public.email_for_login(text) from authenticated;
 
 -- 4) Username unik secara case-insensitive + hindari error multi-row.
 create unique index if not exists profiles_username_lower_key

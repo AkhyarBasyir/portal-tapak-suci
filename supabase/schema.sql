@@ -206,7 +206,13 @@ set search_path = public
 as $$
   select case
     when identifier like '%@%' then identifier
-    else (select email from public.profiles where lower(username) = lower(identifier))
+    else (
+      select email
+      from public.profiles
+      where lower(username) = lower(identifier)
+      order by created_at asc
+      limit 1
+    )
   end;
 $$;
 
@@ -301,6 +307,61 @@ create trigger protect_role
   before update on public.profiles
   for each row execute function public.protect_profile_role();
 
+-- Email profil hanya boleh diubah admin/service role. Ini mencegah anggota
+-- membajak tautan iuran yang memakai email sebagai kunci.
+create or replace function public.jaga_email_profil()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.email is distinct from old.email
+     and auth.uid() is not null
+     and auth.role() <> 'service_role'
+     and not public.is_admin() then
+    raise exception 'Email profil hanya dapat diubah oleh admin';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists jaga_email_profil on public.profiles;
+create trigger jaga_email_profil
+before update on public.profiles
+for each row execute function public.jaga_email_profil();
+
+-- Peran juga tidak boleh dibuat/dinaikkan lewat Supabase client langsung.
+create or replace function public.jaga_peran_profil()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT'
+     and new.role <> 'anggota'
+     and auth.role() <> 'service_role'
+     and not public.is_admin() then
+    raise exception 'Hanya admin yang bisa membuat akun bukan anggota';
+  end if;
+
+  if tg_op = 'UPDATE'
+     and new.role is distinct from old.role
+     and auth.role() <> 'service_role'
+     and not public.is_admin() then
+    raise exception 'Hanya admin yang bisa mengubah peran pengguna';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists jaga_peran_profil on public.profiles;
+create trigger jaga_peran_profil
+before insert or update on public.profiles
+for each row execute function public.jaga_peran_profil();
+
 do $$
 declare
   t text;
@@ -317,7 +378,13 @@ end $$;
 grant usage on schema public to anon, authenticated;
 grant all on all tables in schema public to anon, authenticated;
 grant all on all sequences in schema public to anon, authenticated;
-grant execute on function public.email_for_login(text) to anon, authenticated;
+
+-- email_for_login hanya untuk server (service_role). Fungsi lain tetap dapat
+-- dieksekusi anon karena dipakai di ekspresi RLS dan hanya membaca profil sendiri.
+revoke all on function public.email_for_login(text) from public;
+revoke all on function public.email_for_login(text) from anon;
+revoke all on function public.email_for_login(text) from authenticated;
+grant execute on function public.email_for_login(text) to service_role;
 grant execute on function public.current_role() to anon, authenticated;
 grant execute on function public.is_admin() to anon, authenticated;
 grant execute on function public.is_pengurus() to anon, authenticated;
@@ -384,10 +451,31 @@ create trigger jaga_peran_profil
 before insert or update on public.profiles
 for each row execute function public.jaga_peran_profil();
 
--- anggota: publik melihat yang Aktif, pengurus mengelola semua
+-- anggota: publik hanya lewat view anggota_publik (tanpa data pribadi);
+-- pengurus mengelola semua, anggota hanya melihat barisnya sendiri.
 drop policy if exists anggota_select on public.anggota;
 create policy anggota_select on public.anggota
-  for select using (status = 'Aktif' or public.is_pengurus());
+  for select to authenticated
+  using (
+    public.is_pengurus()
+    or exists (
+      select 1
+      from public.profiles p
+      where p.id = auth.uid()
+        and lower(p.email) = lower(anggota.email)
+    )
+  );
+
+create or replace view public.anggota_publik as
+select id, nama, jenjang, jabatan, cabang, foto_url
+from public.anggota
+where status = 'Aktif';
+
+comment on view public.anggota_publik is
+  'Proyeksi publik data anggota aktif tanpa email, telepon, dan alamat.';
+
+grant select on public.anggota_publik to anon, authenticated;
+revoke select on public.anggota from anon;
 
 drop policy if exists anggota_insert on public.anggota;
 create policy anggota_insert on public.anggota
@@ -450,10 +538,11 @@ drop policy if exists media_delete on public.media;
 create policy media_delete on public.media
   for delete to authenticated using (public.is_pengurus());
 
--- keuangan & iuran: hanya pengguna login, tulis oleh pengurus/admin
+-- keuangan & iuran: hanya pengurus/admin yang membaca transaksi kas;
+-- anggota hanya melihat iurannya sendiri lewat policy iuran_select.
 drop policy if exists keuangan_select on public.keuangan;
 create policy keuangan_select on public.keuangan
-  for select to authenticated using (true);
+  for select to authenticated using (public.is_pengurus());
 
 drop policy if exists keuangan_insert on public.keuangan;
 create policy keuangan_insert on public.keuangan
@@ -497,10 +586,19 @@ alter table public.program_latihan enable row level security;
 alter table public.program_khusus enable row level security;
 alter table public.program_khusus_penerima enable row level security;
 
--- program_latihan: semua orang boleh membaca, pengurus/admin mengelola
+-- program_latihan: publik hanya jenis umum yang aktif, pengurus/admin mengelola
 drop policy if exists program_latihan_select on public.program_latihan;
 create policy program_latihan_select on public.program_latihan
-  for select using (true);
+  for select
+  using (
+    public.is_pengurus()
+    or (
+      status = 'Aktif'
+      and jenis = any (
+        array['Latihan Reguler', 'Latihan Dasar', 'Latihan Lanjutan', 'Pembinaan']::text[]
+      )
+    )
+  );
 
 drop policy if exists program_latihan_insert on public.program_latihan;
 create policy program_latihan_insert on public.program_latihan
@@ -581,21 +679,45 @@ create policy media_storage_read on storage.objects
   for select using (bucket_id = 'media');
 
 drop policy if exists media_storage_write on storage.objects;
-create policy media_storage_write on storage.objects
-  for all to authenticated
-  using (bucket_id = 'media' and public.is_pengurus())
+drop policy if exists media_storage_insert on storage.objects;
+drop policy if exists media_storage_update on storage.objects;
+drop policy if exists media_storage_delete on storage.objects;
+
+create policy media_storage_insert on storage.objects
+  for insert to authenticated
   with check (bucket_id = 'media' and public.is_pengurus());
+
+create policy media_storage_update on storage.objects
+  for update to authenticated
+  using (bucket_id = 'media' and owner = auth.uid())
+  with check (bucket_id = 'media' and owner = auth.uid());
+
+create policy media_storage_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'media' and owner = auth.uid());
+
+drop policy if exists bukti_storage_write on storage.objects;
+drop policy if exists bukti_storage_insert on storage.objects;
+drop policy if exists bukti_storage_update on storage.objects;
+drop policy if exists bukti_storage_delete on storage.objects;
 
 drop policy if exists bukti_storage_read on storage.objects;
 create policy bukti_storage_read on storage.objects
   for select to authenticated
   using (bucket_id = 'bukti' and public.is_pengurus());
 
-drop policy if exists bukti_storage_write on storage.objects;
-create policy bukti_storage_write on storage.objects
-  for all to authenticated
-  using (bucket_id = 'bukti' and public.is_pengurus())
+create policy bukti_storage_insert on storage.objects
+  for insert to authenticated
   with check (bucket_id = 'bukti' and public.is_pengurus());
+
+create policy bukti_storage_update on storage.objects
+  for update to authenticated
+  using (bucket_id = 'bukti' and owner = auth.uid())
+  with check (bucket_id = 'bukti' and owner = auth.uid());
+
+create policy bukti_storage_delete on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'bukti' and owner = auth.uid());
 
 -- ----------------------------------------------------------------------------
 -- Data contoh (boleh dihapus setelah data asli diisi)

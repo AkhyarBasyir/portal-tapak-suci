@@ -15,11 +15,17 @@ async function getClient(): Promise<SupabaseServerClient | null> {
 
 async function safeFetch<T>(
   query: PromiseLike<{ data: T[] | null; error: unknown }>,
+  label: string,
 ): Promise<T[]> {
   try {
-    const { data } = await query
+    const { data, error } = await query
+    if (error) {
+      console.error(`[data] ${label} gagal:`, error)
+      return []
+    }
     return data ?? []
-  } catch {
+  } catch (error) {
+    console.error(`[data] ${label} error:`, error)
     return []
   }
 }
@@ -34,6 +40,7 @@ export async function getRecentBerita(limit = 3) {
       .eq('status', 'published')
       .order('published_at', { ascending: false })
       .limit(limit) as any,
+    'berita terbaru',
   )
 }
 
@@ -47,6 +54,7 @@ export async function getUpcomingKegiatan(limit = 3) {
       .in('status', ['Akan Datang', 'Berlangsung'])
       .order('tanggal_mulai', { ascending: true })
       .limit(limit) as any,
+    'kegiatan mendatang',
   )
 }
 
@@ -58,6 +66,7 @@ export async function getAllKegiatan() {
       .from('kegiatan')
       .select('*')
       .order('tanggal_mulai', { ascending: false }) as any,
+    'semua kegiatan',
   )
 }
 
@@ -70,6 +79,7 @@ export async function getPublishedBerita() {
       .select('*')
       .eq('status', 'published')
       .order('published_at', { ascending: false }) as any,
+    'berita terbit',
   )
 }
 
@@ -77,27 +87,36 @@ export async function getBeritaBySlug(slug: string) {
   try {
     const supabase = await getClient()
     if (!supabase) return null
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('berita')
       .select('*')
       .eq('slug', slug)
       .eq('status', 'published')
       .single()
+    if (error && error.code !== 'PGRST116') {
+      console.error('[data] detail berita gagal:', error)
+    }
     return data ?? null
-  } catch {
+  } catch (error) {
+    console.error('[data] detail berita error:', error)
     return null
   }
 }
 
+/**
+ * Data anggota untuk halaman publik.
+ * Membaca view `anggota_publik` agar email/telepon/alamat tidak pernah
+ * terekspos ke anon. View hanya berisi anggota aktif dan kolom yang aman.
+ */
 export async function getAnggotaPublic() {
   const supabase = await getClient()
   if (!supabase) return []
   return safeFetch<any>(
     supabase
-      .from('anggota')
+      .from('anggota_publik')
       .select('*')
-      .eq('status', 'Aktif')
       .order('nama', { ascending: true }) as any,
+    'anggota publik',
   )
 }
 
@@ -110,6 +129,7 @@ export async function getMediaByType(tipe: 'galeri' | 'dokumen') {
       .select('*')
       .eq('tipe', tipe)
       .order('created_at', { ascending: false }) as any,
+    `media ${tipe}`,
   )
 }
 
@@ -126,7 +146,7 @@ export async function getProgramLatihanUmum(hanyaUmum = false) {
     .eq('status', 'Aktif')
     .order('tanggal_mulai', { ascending: true }) as any
   if (hanyaUmum) query = query.in('jenis', JENIS_UMUM_PUBLIK)
-  return safeFetch<any>(query)
+  return safeFetch<any>(query, 'program latihan umum')
 }
 
 // RLS pada program_khusus otomatis membatasi hasil: admin/pengurus melihat semua,
@@ -139,6 +159,7 @@ export async function getProgramKhusus() {
       .from('program_khusus')
       .select('*')
       .order('tanggal_mulai', { ascending: true }) as any,
+    'program khusus',
   )
 }
 
@@ -150,23 +171,27 @@ export async function getPenerimaSaya(profilId: string) {
       .from('program_khusus_penerima')
       .select('id, program_id, profil_id, dibaca_at, created_at')
       .eq('profil_id', profilId) as any,
+    'penerima program saya',
   )
 }
 
 /**
  * Data anggota yang tertaut dengan akun yang sedang login.
  * Saat membuat akun, admin menyimpan email yang sama di profiles dan anggota.
+ * Pencocokan memakai ILIKE agar aman terhadap perbedaan huruf besar/kecil.
  */
 export async function getAnggotaSaya(email: string | null | undefined) {
   if (!email) return null
   const supabase = await getClient()
   if (!supabase) return null
+  const pola = email.trim().replace(/([\\%_])/g, '\\$1')
   const rows = await safeFetch<any>(
     supabase
       .from('anggota')
       .select('*')
-      .eq('email', email.trim().toLowerCase())
+      .ilike('email', pola)
       .limit(1) as any,
+    'anggota saya',
   )
   return rows[0] ?? null
 }
@@ -181,6 +206,7 @@ export async function getIuranSaya(anggotaId: string) {
       .select('*')
       .eq('anggota_id', anggotaId)
       .order('created_at', { ascending: false }) as any,
+    'iuran saya',
   )
 }
 
@@ -192,6 +218,7 @@ export async function getCalonPenerima() {
       .from('profiles')
       .select('id, full_name, email, role, jabatan')
       .order('full_name', { ascending: true }) as any,
+    'calon penerima program',
   )
 }
 
@@ -204,6 +231,7 @@ export async function getBerandaKonten() {
       .select('*')
       .eq('status', 'Aktif')
       .order('urutan', { ascending: true }) as any,
+    'konten beranda',
   )
 }
 
@@ -216,6 +244,7 @@ export async function getSanggarFokus() {
       .select('*')
       .eq('status', 'Aktif')
       .order('urutan', { ascending: true }) as any,
+    'fokus sanggar',
   )
 }
 
@@ -229,6 +258,7 @@ export async function getSanggarPenampilan(limit = 6) {
       .eq('status', 'Aktif')
       .order('tanggal_mulai', { ascending: true })
       .limit(limit) as any,
+    'penampilan sanggar',
   )
 }
 
@@ -243,6 +273,7 @@ export async function getPrestasi(limit = 12) {
       .order('urutan', { ascending: true })
       .order('tanggal', { ascending: false })
       .limit(limit) as any,
+    'prestasi',
   )
 }
 
@@ -253,10 +284,22 @@ async function raportLengkap(
   if (!headers.length) return []
   const ids = headers.map((item) => item.id)
   const [pengukuran, performa, prestasi, kepribadian] = await Promise.all([
-    safeFetch<any>(supabase.from('raport_pengukuran').select('*').in('raport_id', ids) as any),
-    safeFetch<any>(supabase.from('raport_performa').select('*').in('raport_id', ids) as any),
-    safeFetch<any>(supabase.from('raport_prestasi').select('*').in('raport_id', ids) as any),
-    safeFetch<any>(supabase.from('raport_kepribadian').select('*').in('raport_id', ids) as any),
+    safeFetch<any>(
+      supabase.from('raport_pengukuran').select('*').in('raport_id', ids) as any,
+      'raport pengukuran',
+    ),
+    safeFetch<any>(
+      supabase.from('raport_performa').select('*').in('raport_id', ids) as any,
+      'raport performa',
+    ),
+    safeFetch<any>(
+      supabase.from('raport_prestasi').select('*').in('raport_id', ids) as any,
+      'raport prestasi',
+    ),
+    safeFetch<any>(
+      supabase.from('raport_kepribadian').select('*').in('raport_id', ids) as any,
+      'raport kepribadian',
+    ),
   ])
 
   return headers.map((header) => ({
@@ -285,6 +328,7 @@ export async function getRaportSaya(profilId: string): Promise<RaportLengkap[]> 
       .eq('profil_id', profilId)
       .neq('status', 'Draft')
       .order('tanggal', { ascending: false }) as any,
+    'raport saya',
   )
   return raportLengkap(supabase, headers)
 }
@@ -293,15 +337,19 @@ export async function getRaportDetail(id: string): Promise<RaportLengkap | null>
   const supabase = await getClient()
   if (!supabase) return null
   try {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('raport_atlet')
       .select('*')
       .eq('id', id)
       .single()
+    if (error && error.code !== 'PGRST116') {
+      console.error('[data] detail raport gagal:', error)
+    }
     if (!data) return null
     const [detail] = await raportLengkap(supabase, [data])
     return detail ?? null
-  } catch {
+  } catch (error) {
+    console.error('[data] detail raport error:', error)
     return null
   }
 }
@@ -344,7 +392,9 @@ export async function getDashboardStats() {
   )
   const result: Record<string, number> = {}
   tables.forEach((table, index) => {
-    result[table] = counts[index].count ?? 0
+    const { count, error } = counts[index]
+    if (error) console.error(`[data] statistik ${table} gagal:`, error)
+    result[table] = count ?? 0
   })
   return result
 }
