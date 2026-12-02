@@ -3,17 +3,17 @@ import Link from 'next/link'
 import { ArrowUpRight, Mail, MapPin, Phone, Quote } from 'lucide-react'
 import { CONTACT_EMAIL } from '@/lib/constants'
 
-const tautan = [
-  { href: '/prestasi', label: 'Prestasi' },
+const organisasi = [
   { href: '/sanggar', label: 'Sanggar Seni Budaya' },
-  { href: '/berita', label: 'Berita' },
+  { href: '/prestasi', label: 'Prestasi' },
+  { href: '/anggota', label: 'Anggota' },
 ]
 
-const lainnya = [
+const informasi = [
+  { href: '/berita', label: 'Berita' },
   { href: '/kegiatan', label: 'Kegiatan' },
-  { href: '/anggota', label: 'Anggota' },
-  { href: '/galeri', label: 'Galeri' },
   { href: '/dokumen', label: 'Dokumen' },
+  { href: '/galeri', label: 'Galeri' },
   { href: '/kredit-foto', label: 'Kredit Foto' },
 ]
 
@@ -56,9 +56,9 @@ export default function SiteFooter() {
         </div>
 
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">Dua Bidang</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">Organisasi</p>
           <div className="mt-4 space-y-2.5 text-sm text-white/65">
-            {tautan.map((item) => (
+            {organisasi.map((item) => (
               <Link key={item.href} href={item.href} className="group flex items-center gap-1.5 hover:text-white">
                 {item.label}
                 <ArrowUpRight size={13} className="opacity-0 transition group-hover:opacity-100" />
@@ -68,9 +68,9 @@ export default function SiteFooter() {
         </div>
 
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">Jelajahi</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">Informasi &amp; Media</p>
           <div className="mt-4 space-y-2.5 text-sm text-white/65">
-            {lainnya.map((item) => (
+            {informasi.map((item) => (
               <Link key={item.href} href={item.href} className="group flex items-center gap-1.5 hover:text-white">
                 {item.label}
                 <ArrowUpRight size={13} className="opacity-0 transition group-hover:opacity-100" />
